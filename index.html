@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Infographics Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        gray: { 750: '#2d3748', 850: '#1a202c', 950: '#0d1117' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* CRITICAL: Mobile View 100dvh Fix */
+        body {
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background-color: #0f172a; /* Slate 950 */
+            color: #e2e8f0;
+            font-family: 'Inter', system-ui, sans-serif;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+        /* Loader */
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Dropdown Styling */
+        select {
+            appearance: none;
+            background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+            background-position: right 0.5rem center;
+            background-repeat: no-repeat;
+            background-size: 1.5em 1.5em;
+            padding-right: 2.5rem;
+        }
+    </style>
+</head>
+<body class="flex flex-row text-sm">
+
+    <aside class="w-64 bg-slate-900 border-r border-slate-700 flex flex-col flex-shrink-0 z-20 hidden md:flex" id="sidebar">
+        <div class="p-4 border-b border-slate-700">
+            <button onclick="createNewProject()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 px-4 rounded flex items-center justify-center gap-2 transition">
+                <i class="ph ph-plus-circle text-lg"></i> New Project
+            </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-2 space-y-1" id="projectList">
+            </div>
+
+        <div class="p-4 border-t border-slate-700 mt-auto">
+            <button onclick="toggleSettings()" class="flex items-center gap-2 text-slate-400 hover:text-white transition w-full">
+                <i class="ph ph-gear text-xl"></i> Settings
+            </button>
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col relative h-[100dvh]">
+        
+        <header class="h-14 bg-slate-800 border-b border-slate-700 flex items-center justify-between px-4 flex-shrink-0">
+            <div class="flex gap-2">
+                <div class="w-3 h-3 rounded-full bg-red-500"></div>
+                <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
+                <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                <button onclick="toggleSidebar()" class="md:hidden ml-2 text-slate-400"><i class="ph ph-list text-lg"></i></button>
+            </div>
+
+            <div class="text-slate-300 font-medium" id="headerTitle">Untitled Project</div>
+
+            <div class="flex items-center gap-3 bg-slate-900 p-1 rounded-lg border border-slate-700">
+                <button id="btnPreview" onclick="switchView('preview')" class="px-3 py-1 rounded bg-slate-700 text-white text-xs font-medium transition">Preview</button>
+                <button id="btnCode" onclick="switchView('code')" class="px-3 py-1 rounded hover:bg-slate-800 text-slate-400 text-xs font-medium transition">Code</button>
+            </div>
+
+            <button onclick="downloadCode()" class="text-slate-400 hover:text-blue-400 transition" title="Download index.html">
+                <i class="ph ph-download-simple text-xl"></i>
+            </button>
+        </header>
+
+        <div class="flex-1 relative overflow-hidden bg-slate-950">
+            
+            <div id="viewPreview" class="absolute inset-0 w-full h-full flex flex-col">
+                <iframe id="outputFrame" class="w-full h-full border-none bg-white" sandbox="allow-scripts allow-modals allow-forms allow-popups allow-same-origin"></iframe>
+                <div id="emptyState" class="absolute inset-0 flex items-center justify-center text-slate-500 pointer-events-none">
+                    <div class="text-center">
+                        <i class="ph ph-magic-wand text-4xl mb-2"></i>
+                        <p>Describe an infographic to generate...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="viewCode" class="absolute inset-0 w-full h-full hidden">
+                <textarea id="codeEditor" class="w-full h-full bg-slate-950 text-green-400 font-mono p-4 text-sm resize-none focus:outline-none" spellcheck="false"></textarea>
+            </div>
+
+            <div id="loaderOverlay" class="absolute inset-0 bg-slate-900/80 hidden items-center justify-center z-50 backdrop-blur-sm">
+                <div class="flex flex-col items-center">
+                    <div class="loader mb-3"></div>
+                    <span class="text-blue-400 font-semibold animate-pulse">Generating AI Infographic...</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-4 bg-slate-800 border-t border-slate-700 flex-shrink-0 flex flex-col gap-3">
+            
+            <div class="flex flex-wrap gap-2">
+                
+                <div class="relative group">
+                    <div class="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none text-slate-400">
+                        <i class="ph ph-squares-four"></i>
+                    </div>
+                    <select id="optCount" class="bg-slate-900 border border-slate-600 text-slate-300 text-xs rounded pl-8 py-1.5 focus:border-blue-500 outline-none cursor-pointer hover:bg-slate-850 transition">
+                        <option value="single">Single Chart</option>
+                        <option value="dashboard" selected>Dashboard (3-4 Charts)</option>
+                        <option value="scrolly">Long Scrollytelling</option>
+                    </select>
+                </div>
+
+                <div class="relative group">
+                    <div class="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none text-slate-400">
+                        <i class="ph ph-palette"></i>
+                    </div>
+                    <select id="optStyle" class="bg-slate-900 border border-slate-600 text-slate-300 text-xs rounded pl-8 py-1.5 focus:border-blue-500 outline-none cursor-pointer hover:bg-slate-850 transition">
+                        <option value="modern" selected>Style: Modern</option>
+                        <option value="corporate">Style: Corporate</option>
+                        <option value="minimalist">Style: Minimalist</option>
+                        <option value="cyberpunk">Style: Cyberpunk</option>
+                        <option value="handdrawn">Style: Hand-drawn</option>
+                        <option value="retro">Style: Retro/80s</option>
+                    </select>
+                </div>
+
+                <div class="relative group">
+                    <div class="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none text-slate-400">
+                        <i class="ph ph-frame-corners"></i>
+                    </div>
+                    <select id="optRatio" class="bg-slate-900 border border-slate-600 text-slate-300 text-xs rounded pl-8 py-1.5 focus:border-blue-500 outline-none cursor-pointer hover:bg-slate-850 transition">
+                        <option value="auto" selected>Ratio: Auto</option>
+                        <option value="16:9">Ratio: 16:9 (Desktop)</option>
+                        <option value="9:16">Ratio: 9:16 (Mobile)</option>
+                        <option value="1:1">Ratio: 1:1 (Square)</option>
+                        <option value="A4">Ratio: A4 Print</option>
+                    </select>
+                </div>
+
+            </div>
+
+            <div class="relative w-full flex gap-2">
+                <textarea 
+                    id="userPrompt" 
+                    placeholder="Describe your infographic (e.g., 'EV market growth 2020-2030')..." 
+                    class="w-full bg-slate-900 border border-slate-600 rounded-lg p-3 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none resize-none h-14"
+                    onkeydown="if(event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); generate(); }"
+                ></textarea>
+                <button onclick="generate()" class="bg-blue-600 hover:bg-blue-500 text-white rounded-lg px-6 flex items-center justify-center transition disabled:opacity-50 disabled:cursor-not-allowed" id="sendBtn">
+                    <i class="ph ph-paper-plane-right text-xl"></i>
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <div id="settingsModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center z-50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-xl w-96 p-6 shadow-2xl">
+            <h2 class="text-lg font-bold text-white mb-4 flex items-center gap-2">
+                <i class="ph ph-sliders"></i> Configuration
+            </h2>
+            
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">API Endpoint</label>
+                    <input type="text" id="settingUrl" class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-slate-300 focus:border-blue-500 outline-none text-xs font-mono">
+                </div>
+
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">API Key</label>
+                    <input type="password" id="settingKey" placeholder="sk-or-..." class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-white focus:border-blue-500 outline-none">
+                </div>
+
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">Model ID</label>
+                    <input type="text" id="settingModel" class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-slate-300 focus:border-blue-500 outline-none text-xs font-mono">
+                </div>
+            </div>
+
+            <div class="mt-6 flex justify-end gap-2">
+                <button onclick="toggleSettings()" class="px-4 py-2 rounded text-slate-400 hover:text-white hover:bg-slate-700 transition">Cancel</button>
+                <button onclick="saveSettings()" class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium transition">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Constants & Config ---
+        const DEFAULT_API_URL = "https://openrouter.ai/api/v1/chat/completions";
+        const DEFAULT_MODEL = "deepseek/deepseek-r1:free";
+        
+        const SYSTEM_PROMPT = `You are an expert Frontend Engineer. Your task is to generate a SINGLE, self-contained HTML file for an interactive infographic based on the user's request.
+        
+        RULES:
+        1. Output ONLY the raw HTML code. Do not wrap in markdown code blocks.
+        2. Include all CSS (embedded <style>) and JS (embedded <script>).
+        3. Use Tailwind CSS via CDN: <script src="https://cdn.tailwindcss.com"><\/script>.
+        4. Use Chart.js or D3.js via CDN if data visualization is needed.
+        5. Make it responsive, modern, and visually stunning.
+        6. Do not include explanation text. Just the code.`;
+
+        // State
+        let projects = [];
+        let currentProjectId = null;
+        let config = {
+            url: DEFAULT_API_URL,
+            key: '',
+            model: DEFAULT_MODEL
+        };
+
+        // --- Initialization ---
+        window.addEventListener('DOMContentLoaded', () => {
+            loadConfig();
+            loadProjects();
+            
+            // Set defaults in settings inputs if empty
+            document.getElementById('settingUrl').value = config.url || DEFAULT_API_URL;
+            document.getElementById('settingKey').value = config.key || '';
+            document.getElementById('settingModel').value = config.model || DEFAULT_MODEL;
+
+            if(projects.length > 0) {
+                loadProject(projects[0].id);
+            } else {
+                createNewProject();
+            }
+        });
+
+        // --- Settings Logic ---
+        function loadConfig() {
+            const saved = localStorage.getItem('ai_infog_config');
+            if (saved) {
+                config = JSON.parse(saved);
+                if (!config.url) config.url = DEFAULT_API_URL;
+            }
+        }
+
+        function saveSettings() {
+            const newUrl = document.getElementById('settingUrl').value.trim();
+            const newKey = document.getElementById('settingKey').value.trim();
+            const newModel = document.getElementById('settingModel').value.trim();
+
+            if (!newUrl) { alert("API URL is required"); return; }
+            if (!newKey) { alert("API Key is required"); return; }
+
+            config = { url: newUrl, key: newKey, model: newModel || DEFAULT_MODEL };
+            localStorage.setItem('ai_infog_config', JSON.stringify(config));
+            toggleSettings();
+            alert("Settings saved!");
+        }
+
+        function toggleSettings() {
+            const modal = document.getElementById('settingsModal');
+            modal.classList.toggle('hidden');
+            modal.classList.toggle('flex');
+        }
+
+        // --- Project Management ---
+        function loadProjects() {
+            const saved = localStorage.getItem('ai_infog_projects');
+            if (saved) projects = JSON.parse(saved);
+            renderProjectList();
+        }
+
+        function renderProjectList() {
+            const list = document.getElementById('projectList');
+            list.innerHTML = '';
+            projects.forEach(p => {
+                const isActive = p.id === currentProjectId;
+                const div = document.createElement('div');
+                div.className = `p-3 rounded cursor-pointer text-xs truncate flex justify-between group ${isActive ? 'bg-blue-900/50 text-blue-200 border border-blue-800' : 'text-slate-400 hover:bg-slate-800'}`;
+                div.onclick = () => loadProject(p.id);
+                div.innerHTML = `
+                    <span class="truncate">${p.name || 'Untitled Project'}</span>
+                    <button onclick="deleteProject('${p.id}', event)" class="opacity-0 group-hover:opacity-100 hover:text-red-400"><i class="ph ph-trash"></i></button>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        function createNewProject() {
+            const newId = Date.now().toString();
+            const newProject = {
+                id: newId,
+                name: 'New Infographic',
+                code: '',
+                prompt: ''
+            };
+            projects.unshift(newProject);
+            saveProjectsToStorage();
+            loadProject(newId);
+        }
+
+        function loadProject(id) {
+            currentProjectId = id;
+            const project = projects.find(p => p.id === id);
+            if (!project) return;
+
+            // UI Update
+            renderProjectList();
+            document.getElementById('headerTitle').innerText = project.name;
+            
+            // Content Update
+            updateEditorAndPreview(project.code);
+            
+            // Empty state toggle
+            if(project.code.trim().length > 0) {
+                document.getElementById('emptyState').classList.add('hidden');
+            } else {
+                document.getElementById('emptyState').classList.remove('hidden');
+            }
+        }
+
+        function deleteProject(id, event) {
+            event.stopPropagation();
+            if(!confirm('Delete this project?')) return;
+            projects = projects.filter(p => p.id !== id);
+            saveProjectsToStorage();
+            if(projects.length === 0) createNewProject();
+            else loadProject(projects[0].id);
+        }
+
+        function saveProjectsToStorage() {
+            localStorage.setItem('ai_infog_projects', JSON.stringify(projects));
+            renderProjectList();
+        }
+
+        // --- Core Generator Logic ---
+        async function generate() {
+            const promptInput = document.getElementById('userPrompt');
+            const prompt = promptInput.value.trim();
+            if (!prompt) return;
+
+            if (!config.key) {
+                alert("Please configure your API Key in Settings first.");
+                toggleSettings();
+                return;
+            }
+
+            // --- Capture New Options ---
+            const count = document.getElementById('optCount').value;
+            const style = document.getElementById('optStyle').value;
+            const ratio = document.getElementById('optRatio').value;
+
+            // Update UI
+            document.getElementById('loaderOverlay').classList.remove('hidden');
+            document.getElementById('loaderOverlay').classList.add('flex');
+            document.getElementById('sendBtn').disabled = true;
+
+            // Update Project Name
+            const project = projects.find(p => p.id === currentProjectId);
+            if (project) {
+                project.name = prompt.substring(0, 30) + (prompt.length > 30 ? '...' : '');
+                project.prompt = prompt;
+                renderProjectList();
+            }
+
+            try {
+                // Prepare Complex Prompt
+                const enhancedPrompt = `
+                Context Configuration:
+                - Visual Style: ${style} (Apply this strictly to CSS colors, fonts, and vibe).
+                - Layout/Complexity: ${count} (If 'single', one focused chart. If 'dashboard', multiple charts grid. If 'scrolly', sections).
+                - Aspect Ratio: ${ratio} (Ensure the container or body fits this ratio nicely, e.g., using max-width or aspect-ratio CSS).
+                
+                User Request: ${prompt}
+                `;
+
+                const payload = {
+                    model: config.model,
+                    messages: [
+                        { role: "system", content: SYSTEM_PROMPT },
+                        { role: "user", content: enhancedPrompt }
+                    ]
+                };
+
+                // CRITICAL: Fetch Logic
+                const response = await fetch(config.url, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${config.key}`,
+                        "HTTP-Referer": window.location.href, 
+                        "X-Title": "AI Infographics Gen"
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                // CRITICAL: Text First, Then Check, Then Parse
+                const responseText = await response.text();
+
+                if (!response.ok) {
+                    alert(`API Error (${response.status}): ${responseText}`);
+                    throw new Error(`API Error: ${responseText}`);
+                }
+
+                const json = JSON.parse(responseText);
+                
+                let content = json.choices?.[0]?.message?.content || "";
+                
+                // Clean Markdown wrappers if model disobeyed
+                content = content.replace(/^```html/i, '').replace(/^```/, '').replace(/```$/, '');
+                // Clean DeepSeek <think> tags if present
+                content = content.replace(/<think>[\s\S]*?<\/think>/gi, '');
+
+                // Save and Render
+                if (project) {
+                    project.code = content.trim();
+                    saveProjectsToStorage();
+                    loadProject(currentProjectId);
+                }
+
+            } catch (error) {
+                console.error(error);
+                if(!error.message.includes("API Error")) {
+                    alert("Network or Parsing Error. Check console.");
+                }
+            } finally {
+                document.getElementById('loaderOverlay').classList.add('hidden');
+                document.getElementById('loaderOverlay').classList.remove('flex');
+                document.getElementById('sendBtn').disabled = false;
+                promptInput.value = ''; 
+            }
+        }
+
+        // --- View & Render Helpers ---
+        function switchView(view) {
+            const btnPreview = document.getElementById('btnPreview');
+            const btnCode = document.getElementById('btnCode');
+            const viewPreview = document.getElementById('viewPreview');
+            const viewCode = document.getElementById('viewCode');
+
+            if (view === 'preview') {
+                btnPreview.classList.replace('bg-slate-900', 'bg-slate-700');
+                btnPreview.classList.replace('text-slate-400', 'text-white');
+                btnCode.classList.replace('bg-slate-700', 'bg-slate-900'); 
+                btnCode.classList.add('hover:bg-slate-800');
+                btnCode.classList.replace('text-white', 'text-slate-400');
+                
+                viewPreview.classList.remove('hidden');
+                viewCode.classList.add('hidden');
+                
+                const manualCode = document.getElementById('codeEditor').value;
+                const project = projects.find(p => p.id === currentProjectId);
+                if(project && manualCode !== project.code) {
+                    project.code = manualCode;
+                    saveProjectsToStorage();
+                    updateIframe(manualCode);
+                }
+            } else {
+                btnCode.classList.replace('bg-slate-900', 'bg-slate-700');
+                btnCode.classList.replace('text-slate-400', 'text-white');
+                btnPreview.classList.replace('bg-slate-700', 'bg-slate-900');
+                btnPreview.classList.replace('text-white', 'text-slate-400');
+                
+                viewCode.classList.remove('hidden');
+                viewPreview.classList.add('hidden');
+            }
+        }
+
+        function updateEditorAndPreview(code) {
+            document.getElementById('codeEditor').value = code;
+            updateIframe(code);
+        }
+
+        function updateIframe(code) {
+            const iframe = document.getElementById('outputFrame');
+            if (!code) {
+                iframe.srcdoc = "";
+                return;
+            }
+            iframe.srcdoc = code;
+        }
+
+        function downloadCode() {
+            const project = projects.find(p => p.id === currentProjectId);
+            if (!project || !project.code) {
+                alert("Nothing to download!");
+                return;
+            }
+            const blob = new Blob([project.code], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'infographic.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('hidden');
+            document.getElementById('sidebar').classList.toggle('absolute');
+            document.getElementById('sidebar').classList.toggle('h-full');
+        }
+
+        document.getElementById('codeEditor').addEventListener('input', (e) => {
+             const project = projects.find(p => p.id === currentProjectId);
+             if (project) {
+                 project.code = e.target.value;
+             }
+        });
+        
+        document.getElementById('codeEditor').addEventListener('blur', () => {
+             saveProjectsToStorage();
+        });
+
+    </script>
+</body>
+</html>
